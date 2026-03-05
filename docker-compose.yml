@@ -1,0 +1,14 @@
+services:
+  hermes:
+    build: .
+    container_name: hermes-mcp
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "3456:3456"
+    networks:
+      - hermes-net
+
+networks:
+  hermes-net:
+    driver: bridge
