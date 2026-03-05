@@ -1,7 +1,7 @@
 # Hermes MCP — Setup & Deployment
 
 Hermes is a multi-account email MCP server for Claude AI.
-It supports **Yahoo Mail** (IMAP App Password) and any **self-hosted mail server** (Dovecot / Poste.io).
+It supports **Yahoo Mail** (IMAP App Password) and any **custom IMAP/SMTP server**.
 
 ---
 
@@ -25,51 +25,51 @@ curl http://localhost:3456/health
 
 ---
 
-## Production deployment (MicroK8s — current setup)
+## Production deployment (Kubernetes example)
 
-The server runs as a Kubernetes Deployment on `23.120.207.35` (MicroK8s single-node cluster).
-SSL is handled by `cert-manager` with a Let's Encrypt cert for `hermes.fetcherpay.com`.
+Example deployment using MicroK8s single-node cluster.
+SSL is handled by `cert-manager` with a Let's Encrypt certificate.
 
 ### Prerequisites on the server
 - MicroK8s with addons: `dns`, `ingress`, `registry`, `cert-manager`
 - Local registry at `localhost:32000`
 - A `ClusterIssuer` named `letsencrypt-prod` already configured
 
-### One-time: create K8s namespace secret
+### One-time: create K8s namespace and secret
 ```bash
-microk8s kubectl create namespace fetcherpay   # if it doesn't exist
+microk8s kubectl create namespace hermes-mcp   # if it doesn't exist
 
-microk8s kubectl create secret generic hermes-mcp-env -n fetcherpay \
-  --from-literal=YAHOO_EMAIL=gheron01@yahoo.com \
-  --from-literal=YAHOO_APP_PASSWORD=lzlleytmslxocxae \
-  --from-literal=FETCHERPAY_EMAIL=garfield.heron@fetcherpay.com \
-  --from-literal=FETCHERPAY_PASSWORD=onelove \
-  --from-literal=FETCHERPAY_IMAP_HOST=23.120.207.35 \
-  --from-literal=FETCHERPAY_IMAP_PORT=30993 \
-  --from-literal=FETCHERPAY_SMTP_HOST=23.120.207.35 \
-  --from-literal=FETCHERPAY_SMTP_PORT=30587 \
+microk8s kubectl create secret generic hermes-mcp-env -n hermes-mcp \
+  --from-literal=YAHOO_EMAIL=your@yahoo.com \
+  --from-literal=YAHOO_APP_PASSWORD=your-app-password \
+  --from-literal=CUSTOM_EMAIL=your@domain.com \
+  --from-literal=CUSTOM_PASSWORD=your-password \
+  --from-literal=CUSTOM_IMAP_HOST=mail.yourdomain.com \
+  --from-literal=CUSTOM_IMAP_PORT=993 \
+  --from-literal=CUSTOM_SMTP_HOST=mail.yourdomain.com \
+  --from-literal=CUSTOM_SMTP_PORT=587 \
   --from-literal=PORT=3456
 ```
 
 ### Build & push image
 ```bash
-# From your local machine — SCP src to server first, then SSH in:
-scp -P 2222 -r src/ package*.json tsconfig.json Dockerfile garfield@23.120.207.35:~/hermes-mcp/
-
-ssh -p 2222 garfield@23.120.207.35
-cd ~/hermes-mcp
+# Option 1: Build locally and push to your registry
 docker build -t localhost:32000/hermes-mcp:latest .
 docker push localhost:32000/hermes-mcp:latest
+
+# Option 2: Copy to server and build there
+scp -r src/ package*.json tsconfig.json Dockerfile user@your-server:~/hermes-mcp/
+ssh user@your-server "cd ~/hermes-mcp && docker build -t localhost:32000/hermes-mcp:latest . && docker push localhost:32000/hermes-mcp:latest"
 ```
 
-### Apply K8s manifests (hermes-k8s.yaml on the server)
+### Apply K8s manifests
 ```yaml
-# ~/hermes-mcp/hermes-k8s.yaml  (already applied — shown for reference)
+# hermes-k8s.yaml
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: hermes-mcp
-  namespace: fetcherpay
+  namespace: hermes-mcp
 spec:
   replicas: 1
   selector:
@@ -99,7 +99,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: hermes-mcp
-  namespace: fetcherpay
+  namespace: hermes-mcp
 spec:
   selector:
     app: hermes-mcp
@@ -111,7 +111,7 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: hermes-ingress
-  namespace: fetcherpay
+  namespace: hermes-mcp
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
     nginx.ingress.kubernetes.io/proxy-buffering: "off"
@@ -120,7 +120,7 @@ metadata:
 spec:
   ingressClassName: nginx
   rules:
-    - host: hermes.fetcherpay.com
+    - host: hermes.yourdomain.com
       http:
         paths:
           - path: /
@@ -132,23 +132,24 @@ spec:
                   number: 3456
   tls:
     - hosts:
-        - hermes.fetcherpay.com
-      secretName: hermes-fetcherpay-tls
+        - hermes.yourdomain.com
+      secretName: hermes-tls
+```
+
+Apply the manifests:
+```bash
+microk8s kubectl apply -f hermes-k8s.yaml
 ```
 
 ### Redeploy after code changes
 ```bash
-# On your local machine:
-scp -P 2222 src/imap.ts src/smtp.ts src/tools.ts src/index.ts \
-    garfield@23.120.207.35:~/hermes-mcp/src/
+# Rebuild and push the image
+docker build -t localhost:32000/hermes-mcp:latest .
+docker push localhost:32000/hermes-mcp:latest
 
-ssh -p 2222 garfield@23.120.207.35 "
-  cd ~/hermes-mcp &&
-  docker build -t localhost:32000/hermes-mcp:latest . &&
-  docker push localhost:32000/hermes-mcp:latest &&
-  microk8s kubectl rollout restart deployment/hermes-mcp -n fetcherpay &&
-  microk8s kubectl rollout status deployment/hermes-mcp -n fetcherpay
-"
+# Restart the deployment
+microk8s kubectl rollout restart deployment/hermes-mcp -n hermes-mcp
+microk8s kubectl rollout status deployment/hermes-mcp -n hermes-mcp
 ```
 
 ---
@@ -157,17 +158,17 @@ ssh -p 2222 garfield@23.120.207.35 "
 
 ```bash
 # Logs
-microk8s kubectl logs -n fetcherpay -l app=hermes-mcp --tail=100 -f
+microk8s kubectl logs -n hermes-mcp -l app=hermes-mcp --tail=100 -f
 
 # Pod status
-microk8s kubectl get pods -n fetcherpay -l app=hermes-mcp
+microk8s kubectl get pods -n hermes-mcp -l app=hermes-mcp
 
 # Update a single env var without rebuild (takes effect on next rollout)
-microk8s kubectl set env deployment/hermes-mcp -n fetcherpay KEY=value
-microk8s kubectl rollout restart deployment/hermes-mcp -n fetcherpay
+microk8s kubectl set env deployment/hermes-mcp -n hermes-mcp KEY=value
+microk8s kubectl rollout restart deployment/hermes-mcp -n hermes-mcp
 
 # Health check
-curl https://hermes.fetcherpay.com/health
+curl https://hermes.yourdomain.com/health
 ```
 
 ---
@@ -175,7 +176,7 @@ curl https://hermes.fetcherpay.com/health
 ## Add to Claude.ai
 
 1. Go to **Claude.ai → Settings → Connectors → Add custom connector**
-2. Enter URL: `https://hermes.fetcherpay.com/mcp`
+2. Enter URL: `https://hermes.yourdomain.com/mcp` (or your server's URL)
 3. Click Connect
 
 ### Available tools
@@ -189,7 +190,7 @@ curl https://hermes.fetcherpay.com/health
 | `create_draft` | Save a draft to the Drafts folder | `to`, `subject`, `body`, `account` |
 | `send_email` | Send an email | `to`, `subject`, `body`, `account` |
 
-`account` is always optional — defaults to `"yahoo"`. Set to `"fetcherpay"` for the FetcherPay mailbox.
+`account` is always optional and defaults to `"yahoo"`. Configure your second account in the code if needed.
 
 ---
 
@@ -197,7 +198,7 @@ curl https://hermes.fetcherpay.com/health
 
 | Issue | Cause | Fix |
 |-------|-------|-----|
-| `yahoo_read_message` 5-min timeout | `source: true` downloads full raw RFC822 | Use `bodyParts: ['TEXT']` |
+| `read_message` timeout | `source: true` downloads full raw RFC822 | Use `bodyParts: ['TEXT']` instead |
 | `messageFlagsAdd` deadlock | Called inside `for await` loop while FETCH active | Moved to after the loop |
-| Stale session after pod restart | `!sessionId` guard blocked re-initialize | Accept initialize regardless of session ID |
-| FetcherPay `EAI_AGAIN` DNS | K8s internal DNS cold-start for hostname | Use direct IP `23.120.207.35` |
+| Stale session after pod restart | Session ID guard blocked re-initialize | Accept initialize regardless of session ID |
+| `EAI_AGAIN` DNS errors | K8s internal DNS resolution issues | Use direct IP instead of hostname |

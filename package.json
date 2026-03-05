@@ -1,7 +1,7 @@
 {
   "name": "hermes-mcp",
   "version": "1.0.0",
-  "description": "Yahoo Mail MCP server for Claude AI",
+  "description": "Multi-account email MCP server for Claude AI",
   "type": "module",
   "main": "dist/index.js",
   "scripts": {
