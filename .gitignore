@@ -2,3 +2,4 @@ node_modules/
 dist/
 .env
 README.private.md
+.idea/
