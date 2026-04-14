@@ -1,14 +1,15 @@
 # Hermes MCP
 
-A multi-account email MCP server for [Claude AI](https://claude.ai).
-Supports **Yahoo Mail** (IMAP App Password) and any **self-hosted mail server** (IMAP/SMTP).
+A multi-account email and Notion MCP server for [Claude AI](https://claude.ai).
+Supports **Yahoo Mail**, any **self-hosted mail server** (IMAP/SMTP), and **multiple Notion accounts**.
 
 ---
 
 ## Features
 
 - Read, search, and send email from Claude via MCP
-- Multi-account support: Yahoo Mail and custom IMAP/SMTP servers
+- Multi-account email support: Yahoo Mail and any custom IMAP/SMTP server
+- Multi-account Notion support: search, read, and create pages across multiple Notion workspaces
 - Streamable HTTP transport (MCP 1.x) + legacy SSE endpoint
 - Automatic session recovery after server restarts
 - Docker and Kubernetes deployment ready
@@ -16,6 +17,8 @@ Supports **Yahoo Mail** (IMAP App Password) and any **self-hosted mail server** 
 ---
 
 ## Tools
+
+### Email
 
 | Tool | Description | Key params |
 |------|-------------|------------|
@@ -26,7 +29,19 @@ Supports **Yahoo Mail** (IMAP App Password) and any **self-hosted mail server** 
 | `create_draft` | Save a draft to the Drafts folder | `to`, `subject`, `body`, `account` |
 | `send_email` | Send an email | `to`, `subject`, `body`, `account` |
 
-`account` parameter allows you to specify which configured mailbox to use (defaults to `"yahoo"`).
+`account`: `"yahoo"` (default) or `"custom"`.
+
+### Notion
+
+| Tool | Description | Key params |
+|------|-------------|------------|
+| `notion_search` | Search pages and databases | `query`, `filter`, `notion_account` |
+| `notion_get_page` | Read a page and its content | `page_id`, `notion_account` |
+| `notion_create_page` | Create a page in a parent page or database | `parent_id`, `title`, `content`, `parent_type`, `notion_account` |
+| `notion_query_database` | Query all rows in a database | `database_id`, `notion_account` |
+| `notion_list_accounts` | List configured Notion accounts | — |
+
+`notion_account`: `"1"` (default, uses `NOTION_TOKEN_1`), `"2"` (uses `NOTION_TOKEN_2`), etc.
 
 ---
 
@@ -38,7 +53,7 @@ npm install
 
 # 2. Configure credentials
 cp .env.example .env
-# Edit .env with your email credentials
+# Edit .env with your credentials
 
 # 3. Run in dev mode
 npm run dev
@@ -60,7 +75,7 @@ Copy `.env.example` to `.env` and fill in your values:
 YAHOO_EMAIL=you@yahoo.com
 YAHOO_APP_PASSWORD=xxxx xxxx xxxx xxxx
 
-# Optional: Self-hosted mail server (any IMAP/SMTP server)
+# Optional: second email account (any IMAP/SMTP server)
 # CUSTOM_EMAIL=you@yourdomain.com
 # CUSTOM_PASSWORD=yourpassword
 # CUSTOM_IMAP_HOST=mail.yourdomain.com
@@ -68,8 +83,23 @@ YAHOO_APP_PASSWORD=xxxx xxxx xxxx xxxx
 # CUSTOM_SMTP_HOST=mail.yourdomain.com
 # CUSTOM_SMTP_PORT=587
 
+# Notion — get integration tokens at https://www.notion.so/my-integrations
+# Add as many accounts as you need (NOTION_TOKEN_1, _2, _3, ...)
+# NOTION_TOKEN_1=secret_xxxx
+# NOTION_TOKEN_2=secret_xxxx
+
 PORT=3456
 ```
+
+### Setting up Notion Integration Tokens
+
+1. Go to [https://www.notion.so/my-integrations](https://www.notion.so/my-integrations)
+2. Click **New integration**, give it a name, and select the workspace
+3. Copy the **Internal Integration Token** (`secret_xxx...`)
+4. Set it as `NOTION_TOKEN_1` (or `_2`, `_3`, etc. for additional workspaces)
+5. In Notion, open any page you want Claude to access and click **Connect → your integration**
+
+For multiple Notion workspaces (e.g. personal and work), create one integration per workspace and set `NOTION_TOKEN_1`, `NOTION_TOKEN_2`, etc.
 
 ---
 
@@ -100,15 +130,15 @@ Claude.ai  ──POST /mcp──►  StreamableHTTPServerTransport
                           ┌─────────▼──────────┐
                           │   MCP Server (SDK)  │
                           │   tools / handlers  │
-                          └──┬──────────────┬───┘
-                             │              │
-                     imapflow (IMAP)   nodemailer (SMTP)
-                             │              │
-                    ┌────────▼───┐  ┌───────▼───────┐
-                    │ Yahoo Mail │  │ Custom IMAP/   │
-                    │            │  │ SMTP Server    │
-                    │            │  │ (optional)     │
-                    └────────────┘  └───────────────┘
+                          └──┬──────────┬───┬───┘
+                             │          │   │
+                     imapflow│  nodemailer  │@notionhq/client
+                             │          │   │
+                    ┌────────▼──┐ ┌─────▼─┐ ┌──────────────┐
+                    │ Yahoo /   │ │ SMTP  │ │ Notion API   │
+                    │ Custom    │ │       │ │ (1…N accts)  │
+                    │ IMAP      │ │       │ │              │
+                    └───────────┘ └───────┘ └──────────────┘
 ```
 
 ---
@@ -119,6 +149,7 @@ Claude.ai  ──POST /mcp──►  StreamableHTTPServerTransport
 - **MCP SDK:** `@modelcontextprotocol/sdk`
 - **IMAP:** `imapflow`
 - **SMTP:** `nodemailer`
+- **Notion:** `@notionhq/client`
 - **HTTP:** `express`
 - **Deployment:** Docker + MicroK8s
 

@@ -1,33 +1,44 @@
 import { ImapFlow } from 'imapflow';
 
-export type Account = 'yahoo' | 'fetcherpay';
+export type Account = 'yahoo' | 'custom';
 
-function getConfig(account: Account = 'yahoo') {
-  if (account === 'fetcherpay') {
+export function getImapConfig(account: Account = 'yahoo') {
+  if (account === 'custom') {
+    const host = process.env['CUSTOM_IMAP_HOST'];
+    const email = process.env['CUSTOM_EMAIL'];
+    const password = process.env['CUSTOM_PASSWORD'];
+    if (!host || !email || !password) {
+      throw new Error('Custom IMAP account not configured. Set CUSTOM_EMAIL, CUSTOM_PASSWORD, and CUSTOM_IMAP_HOST in your environment.');
+    }
     return {
-      host: process.env['FETCHERPAY_IMAP_HOST'] ?? 'mail.fetcherpay.com',
-      port: parseInt(process.env['FETCHERPAY_IMAP_PORT'] ?? '30993'),
+      host,
+      port: parseInt(process.env['CUSTOM_IMAP_PORT'] ?? '993'),
       secure: true,
       auth: {
-        user: process.env['FETCHERPAY_EMAIL'] as string,
-        pass: process.env['FETCHERPAY_PASSWORD'] as string,
+        user: email,
+        pass: password,
       },
-      tls: { rejectUnauthorized: false }, // self-signed cert on self-hosted server
+      tls: { rejectUnauthorized: false }, // allow self-signed certs on self-hosted servers
     };
+  }
+  const email = process.env['YAHOO_EMAIL'];
+  const password = process.env['YAHOO_APP_PASSWORD'];
+  if (!email || !password) {
+    throw new Error('Yahoo account not configured. Set YAHOO_EMAIL and YAHOO_APP_PASSWORD in your environment.');
   }
   return {
     host: 'imap.mail.yahoo.com',
     port: 993,
     secure: true,
     auth: {
-      user: process.env['YAHOO_EMAIL'] as string,
-      pass: process.env['YAHOO_APP_PASSWORD'] as string,
+      user: email,
+      pass: password,
     },
   };
 }
 
 async function withClient<T>(account: Account, fn: (client: ImapFlow) => Promise<T>): Promise<T> {
-  const client = new ImapFlow(getConfig(account));
+  const client = new ImapFlow(getImapConfig(account));
   await client.connect();
   try {
     return await fn(client);
@@ -159,8 +170,8 @@ export async function readMessage(uid: number, account: Account = 'yahoo'): Prom
 }
 
 export async function getProfile(account: Account = 'yahoo'): Promise<{ email: string; name: string; account: string }> {
-  const email = account === 'fetcherpay'
-    ? (process.env['FETCHERPAY_EMAIL'] ?? '')
+  const email = account === 'custom'
+    ? (process.env['CUSTOM_EMAIL'] ?? '')
     : (process.env['YAHOO_EMAIL'] ?? '');
   return { email, name: email.split('@')[0], account };
 }

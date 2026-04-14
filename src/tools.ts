@@ -1,16 +1,31 @@
 import { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { searchMessages, readMessage, getProfile, listFolders, type Account } from './imap.js';
 import { sendEmail, createDraft } from './smtp.js';
+import {
+  notionSearch,
+  notionGetPage,
+  notionCreatePage,
+  notionQueryDatabase,
+  getNotionAccounts,
+} from './notion.js';
 
 const ACCOUNT_PARAM = {
   account: {
     type: 'string',
-    enum: ['yahoo', 'fetcherpay'],
-    description: 'Which mailbox to use: "yahoo" (gheron01@yahoo.com) or "fetcherpay" (garfield.heron@fetcherpay.com). Defaults to "yahoo".',
+    enum: ['yahoo', 'custom'],
+    description: 'Which email account to use: "yahoo" (YAHOO_EMAIL) or "custom" (CUSTOM_EMAIL). Defaults to "yahoo".',
+  },
+};
+
+const NOTION_ACCOUNT_PARAM = {
+  notion_account: {
+    type: 'string',
+    description: 'Which Notion account to use. "1" uses NOTION_TOKEN_1, "2" uses NOTION_TOKEN_2, etc. Defaults to "1".',
   },
 };
 
 export const tools: Tool[] = [
+  // ── Email tools ────────────────────────────────────────────────────────────
   {
     name: 'get_profile',
     description: 'Get the email account profile (email address and name)',
@@ -80,10 +95,84 @@ export const tools: Tool[] = [
       required: ['to', 'subject', 'body'],
     },
   },
+
+  // ── Notion tools ───────────────────────────────────────────────────────────
+  {
+    name: 'notion_search',
+    description: 'Search Notion pages and databases',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Search query' },
+        filter: {
+          type: 'string',
+          enum: ['page', 'database'],
+          description: 'Optionally filter results to only pages or only databases',
+        },
+        ...NOTION_ACCOUNT_PARAM,
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'notion_get_page',
+    description: 'Get a Notion page and its content blocks',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        page_id: { type: 'string', description: 'Notion page ID (UUID with or without dashes)' },
+        ...NOTION_ACCOUNT_PARAM,
+      },
+      required: ['page_id'],
+    },
+  },
+  {
+    name: 'notion_create_page',
+    description: 'Create a new Notion page inside a parent page or database',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        parent_id: { type: 'string', description: 'Parent page or database ID' },
+        parent_type: {
+          type: 'string',
+          enum: ['page', 'database'],
+          description: 'Whether the parent is a page or a database (default: "page")',
+        },
+        title: { type: 'string', description: 'Page title' },
+        content: { type: 'string', description: 'Initial page content (plain text)' },
+        ...NOTION_ACCOUNT_PARAM,
+      },
+      required: ['parent_id', 'title'],
+    },
+  },
+  {
+    name: 'notion_query_database',
+    description: 'Query all items in a Notion database',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        database_id: { type: 'string', description: 'Notion database ID' },
+        ...NOTION_ACCOUNT_PARAM,
+      },
+      required: ['database_id'],
+    },
+  },
+  {
+    name: 'notion_list_accounts',
+    description: 'List all configured Notion accounts',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+    },
+  },
 ];
 
 function acct(args: Record<string, unknown>): Account {
   return (args.account as Account) ?? 'yahoo';
+}
+
+function notionAcct(args: Record<string, unknown>): string {
+  return (args.notion_account as string) ?? '1';
 }
 
 export async function handleToolCall(
@@ -96,6 +185,7 @@ export async function handleToolCall(
     let result: unknown;
 
     switch (name) {
+      // Email tools
       case 'get_profile':
         result = await getProfile(acct(args));
         break;
@@ -138,6 +228,37 @@ export async function handleToolCall(
         break;
       case 'yahoo_send_email':
         result = await sendEmail(args.to as string, args.subject as string, args.body as string, 'yahoo');
+        break;
+
+      // Notion tools
+      case 'notion_search':
+        result = await notionSearch(
+          args.query as string,
+          notionAcct(args),
+          args.filter as 'page' | 'database' | undefined,
+        );
+        break;
+
+      case 'notion_get_page':
+        result = await notionGetPage(args.page_id as string, notionAcct(args));
+        break;
+
+      case 'notion_create_page':
+        result = await notionCreatePage(
+          args.parent_id as string,
+          args.title as string,
+          (args.content as string) ?? '',
+          notionAcct(args),
+          (args.parent_type as 'page' | 'database') ?? 'page',
+        );
+        break;
+
+      case 'notion_query_database':
+        result = await notionQueryDatabase(args.database_id as string, notionAcct(args));
+        break;
+
+      case 'notion_list_accounts':
+        result = getNotionAccounts();
         break;
 
       default:

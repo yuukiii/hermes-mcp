@@ -1,34 +1,40 @@
 import nodemailer from 'nodemailer';
-import type { Account } from './imap.js';
+import { ImapFlow } from 'imapflow';
+import { getImapConfig, type Account } from './imap.js';
 
 function getSmtpTransport(account: Account = 'yahoo') {
-  if (account === 'fetcherpay') {
+  if (account === 'custom') {
+    const host = process.env['CUSTOM_SMTP_HOST'];
+    const email = process.env['CUSTOM_EMAIL'];
+    const password = process.env['CUSTOM_PASSWORD'];
+    if (!host || !email || !password) {
+      throw new Error('Custom SMTP account not configured. Set CUSTOM_EMAIL, CUSTOM_PASSWORD, and CUSTOM_SMTP_HOST in your environment.');
+    }
     return nodemailer.createTransport({
-      host: process.env['FETCHERPAY_SMTP_HOST'] ?? 'mail.fetcherpay.com',
-      port: parseInt(process.env['FETCHERPAY_SMTP_PORT'] ?? '30587'),
+      host,
+      port: parseInt(process.env['CUSTOM_SMTP_PORT'] ?? '587'),
       secure: false, // STARTTLS
-      auth: {
-        user: process.env['FETCHERPAY_EMAIL']!,
-        pass: process.env['FETCHERPAY_PASSWORD']!,
-      },
-      tls: { rejectUnauthorized: false }, // self-signed cert
+      auth: { user: email, pass: password },
+      tls: { rejectUnauthorized: false }, // allow self-signed certs on self-hosted servers
     });
+  }
+  const email = process.env['YAHOO_EMAIL'];
+  const password = process.env['YAHOO_APP_PASSWORD'];
+  if (!email || !password) {
+    throw new Error('Yahoo account not configured. Set YAHOO_EMAIL and YAHOO_APP_PASSWORD in your environment.');
   }
   return nodemailer.createTransport({
     host: 'smtp.mail.yahoo.com',
     port: 587,
     secure: false,
-    auth: {
-      user: process.env['YAHOO_EMAIL']!,
-      pass: process.env['YAHOO_APP_PASSWORD']!,
-    },
+    auth: { user: email, pass: password },
   });
 }
 
 function getSenderEmail(account: Account = 'yahoo'): string {
-  return account === 'fetcherpay'
-    ? process.env['FETCHERPAY_EMAIL']!
-    : process.env['YAHOO_EMAIL']!;
+  return account === 'custom'
+    ? (process.env['CUSTOM_EMAIL'] ?? '')
+    : (process.env['YAHOO_EMAIL'] ?? '');
 }
 
 export async function sendEmail(
@@ -53,30 +59,7 @@ export async function createDraft(
   body: string,
   account: Account = 'yahoo',
 ): Promise<string> {
-  const { ImapFlow } = await import('imapflow');
-
-  const imapConfig = account === 'fetcherpay'
-    ? {
-        host: process.env['FETCHERPAY_IMAP_HOST'] ?? 'mail.fetcherpay.com',
-        port: parseInt(process.env['FETCHERPAY_IMAP_PORT'] ?? '30993'),
-        secure: true,
-        auth: {
-          user: process.env['FETCHERPAY_EMAIL']!,
-          pass: process.env['FETCHERPAY_PASSWORD']!,
-        },
-        tls: { rejectUnauthorized: false },
-      }
-    : {
-        host: 'imap.mail.yahoo.com',
-        port: 993,
-        secure: true,
-        auth: {
-          user: process.env['YAHOO_EMAIL']!,
-          pass: process.env['YAHOO_APP_PASSWORD']!,
-        },
-      };
-
-  const client = new ImapFlow(imapConfig);
+  const client = new ImapFlow(getImapConfig(account));
   await client.connect();
 
   const from = getSenderEmail(account);
