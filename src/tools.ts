@@ -5,8 +5,8 @@ import { sendEmail, createDraft } from './smtp.js';
 const ACCOUNT_PARAM = {
   account: {
     type: 'string',
-    enum: ['yahoo', 'fetcherpay'],
-    description: 'Which mailbox to use: "yahoo" (gheron01@yahoo.com) or "fetcherpay" (garfield.heron@fetcherpay.com). Defaults to "yahoo".',
+    enum: ['yahoo', 'fetcherpay', 'garfield', 'sales', 'leads', 'founder'],
+    description: 'Which mailbox to use: "yahoo" (gheron01@yahoo.com), "fetcherpay" (garfield.heron@fetcherpay.com), "garfield" (garfield@fetcherpay.com), "sales" (sales@fetcherpay.com), "leads" (leads@fetcherpay.com), or "founder" (founder@fetcherpay.com). Defaults to "yahoo".',
   },
 };
 
